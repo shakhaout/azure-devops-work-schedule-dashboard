@@ -1,0 +1,2174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Azure DevOps — Work Hours Dashboard</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700;800&display=swap');
+
+  :root {
+    --bg: #0d0f14;
+    --surface: #141720;
+    --surface2: #1a1e2b;
+    --border: #252a3a;
+    --accent: #4f8ef7;
+    --accent2: #7c5ff7;
+    --accent3: #3ecf8e;
+    --warn: #f5a623;
+    --danger: #f75f5f;
+    --text: #e8eaf0;
+    --muted: #6b7394;
+    --mono: 'DM Mono', monospace;
+    --sans: 'Syne', sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    min-height: 100vh;
+    padding: 0;
+  }
+
+  /* ── TOP BAR ── */
+  .topbar {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 0 32px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .topbar-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-weight: 700;
+    font-size: 15px;
+    letter-spacing: -0.3px;
+  }
+  .topbar-brand .dot {
+    width: 8px; height: 8px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 8px var(--accent);
+  }
+  .topbar-right { display: flex; align-items: center; gap: 12px; }
+  .badge-live {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent3);
+    background: rgba(62,207,142,0.1);
+    border: 1px solid rgba(62,207,142,0.3);
+    border-radius: 20px;
+    padding: 3px 10px;
+    letter-spacing: 0.8px;
+  }
+
+  /* ── CONFIG PANEL ── */
+  .config-panel {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    padding: 20px 32px;
+    display: flex;
+    align-items: flex-end;
+    gap: 20px;
+    flex-wrap: wrap;
+  }
+  .config-group { display: flex; flex-direction: column; gap: 6px; }
+  .config-group label {
+    font-size: 10px;
+    font-family: var(--mono);
+    color: var(--muted);
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+  }
+  .config-group input, .config-group select {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 13px;
+    padding: 8px 12px;
+    border-radius: 8px;
+    outline: none;
+    min-width: 200px;
+    transition: border-color 0.2s;
+  }
+  .config-group input:focus, .config-group select:focus {
+    border-color: var(--accent);
+  }
+  .btn-fetch {
+    background: var(--accent);
+    color: #fff;
+    border: none;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 13px;
+    padding: 9px 24px;
+    border-radius: 8px;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+    transition: opacity 0.2s, transform 0.1s;
+    white-space: nowrap;
+  }
+  .btn-fetch:hover { opacity: 0.88; }
+  .btn-fetch:active { transform: scale(0.97); }
+  .btn-fetch:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-demo {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--sans);
+    font-size: 13px;
+    padding: 9px 18px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .btn-demo:hover { border-color: var(--accent2); color: var(--text); }
+
+  /* ── MAIN LAYOUT ── */
+  .main { padding: 28px 32px; display: flex; flex-direction: column; gap: 24px; }
+
+  /* ── STATUS MESSAGE ── */
+  #status-msg {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    padding: 10px 0 0;
+    min-height: 18px;
+  }
+  #status-msg.error { color: var(--danger); }
+  #status-msg.success { color: var(--accent3); }
+
+  /* ── STAT CARDS ── */
+  .stat-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 16px;
+  }
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s;
+  }
+  .stat-card:hover { border-color: #3a4060; }
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .stat-card.today::before { background: var(--accent); }
+  .stat-card.week::before { background: var(--accent2); }
+  .stat-card.month::before { background: var(--accent3); }
+  .stat-card.avg::before { background: var(--warn); }
+  .stat-card.tasks::before { background: var(--danger); }
+  .stat-label {
+    font-size: 10px;
+    font-family: var(--mono);
+    color: var(--muted);
+    letter-spacing: 0.8px;
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+  .stat-value {
+    font-size: 34px;
+    font-weight: 800;
+    letter-spacing: -1.5px;
+    line-height: 1;
+  }
+  .stat-card.today .stat-value { color: var(--accent); }
+  .stat-card.week .stat-value { color: var(--accent2); }
+  .stat-card.month .stat-value { color: var(--accent3); }
+  .stat-card.avg .stat-value { color: var(--warn); }
+  .stat-card.tasks .stat-value { color: var(--danger); }
+  .stat-sub {
+    font-size: 11px;
+    color: var(--muted);
+    margin-top: 6px;
+    font-family: var(--mono);
+  }
+
+  /* ── CHART GRID ── */
+  .chart-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 20px;
+  }
+  .chart-grid.wide { grid-template-columns: 2fr 1fr; }
+
+  .chart-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px 24px;
+  }
+  .chart-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 18px;
+  }
+  .chart-title {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+  .chart-sub {
+    font-size: 11px;
+    color: var(--muted);
+    font-family: var(--mono);
+    margin-top: 3px;
+  }
+  .period-tabs {
+    display: flex;
+    gap: 4px;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 3px;
+  }
+  .period-tab {
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 4px 12px;
+    border-radius: 5px;
+    cursor: pointer;
+    color: var(--muted);
+    border: none;
+    background: transparent;
+    transition: background 0.15s, color 0.15s;
+    letter-spacing: 0.4px;
+  }
+  .period-tab.active {
+    background: var(--accent);
+    color: #fff;
+  }
+  canvas { max-width: 100%; }
+  .chart-canvas-wrap { position: relative; height: 220px; }
+
+  /* ── TASKS TABLE ── */
+  .tasks-section { display: flex; flex-direction: column; gap: 12px; }
+  .section-header {
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .table-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  table { width: 100%; border-collapse: collapse; }
+  thead th {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    padding: 12px 18px;
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface2);
+  }
+  tbody tr {
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+  }
+  tbody tr:last-child { border-bottom: none; }
+  tbody tr:hover { background: var(--surface2); }
+  tbody td {
+    padding: 13px 18px;
+    font-size: 13px;
+  }
+  .task-title { font-weight: 600; font-size: 13px; }
+  .task-title a {
+    color: var(--accent);
+    text-decoration: none;
+    transition: color 0.15s;
+  }
+  .task-title a:hover {
+    color: #7cb3ff;
+    text-decoration: underline;
+  }
+  .task-title a .link-icon {
+    display: inline-block;
+    font-size: 10px;
+    margin-left: 5px;
+    opacity: 0;
+    transition: opacity 0.15s;
+    vertical-align: middle;
+  }
+  .task-title a:hover .link-icon { opacity: 1; }
+  .task-state {
+    font-family: var(--mono);
+    font-size: 10px;
+    padding: 3px 9px;
+    border-radius: 20px;
+    display: inline-block;
+  }
+  .state-active { background: rgba(79,142,247,0.15); color: var(--accent); }
+  .state-closed { background: rgba(62,207,142,0.15); color: var(--accent3); }
+  .state-new { background: rgba(107,115,148,0.15); color: var(--muted); }
+  .hours-cell {
+    font-family: var(--mono);
+    font-weight: 500;
+    font-size: 14px;
+  }
+  .hours-bar {
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-top: 4px;
+    overflow: hidden;
+  }
+  .hours-fill {
+    height: 100%;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+
+  /* ── EMPTY STATE ── */
+  .empty-state {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--muted);
+  }
+  .empty-icon { font-size: 36px; margin-bottom: 12px; opacity: 0.4; }
+  .empty-title { font-size: 15px; font-weight: 600; margin-bottom: 6px; color: var(--text); opacity: 0.5; }
+  .empty-sub { font-size: 12px; font-family: var(--mono); }
+
+  /* ── SPINNER ── */
+  .spinner {
+    display: inline-block;
+    width: 14px; height: 14px;
+    border: 2px solid rgba(255,255,255,0.15);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+    vertical-align: middle;
+    margin-right: 8px;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .note-box {
+    background: rgba(245,166,35,0.08);
+    border: 1px solid rgba(245,166,35,0.25);
+    border-radius: 10px;
+    padding: 14px 18px;
+    font-size: 12px;
+    font-family: var(--mono);
+    color: var(--warn);
+    line-height: 1.6;
+  }
+  .note-box strong { font-weight: 500; }
+
+  /* ── DAILY REPORT SECTION ── */
+  .report-section {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .report-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .report-header-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .report-header-left .section-title {
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .report-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .report-controls input[type="date"] {
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 7px 12px;
+    border-radius: 8px;
+    outline: none;
+  }
+  .report-controls input[type="date"]:focus { border-color: var(--accent); }
+  .report-controls input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(0.7);
+  }
+  .btn-report {
+    background: linear-gradient(135deg, var(--accent2), var(--accent));
+    color: #fff;
+    border: none;
+    font-family: var(--sans);
+    font-weight: 700;
+    font-size: 12px;
+    padding: 8px 20px;
+    border-radius: 8px;
+    cursor: pointer;
+    letter-spacing: 0.3px;
+    transition: opacity 0.2s, transform 0.1s;
+    white-space: nowrap;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .btn-report:hover { opacity: 0.88; }
+  .btn-report:active { transform: scale(0.97); }
+  .btn-report:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-copy {
+    background: transparent;
+    border: 1px solid var(--border);
+    color: var(--muted);
+    font-family: var(--mono);
+    font-size: 11px;
+    padding: 7px 14px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: border-color 0.2s, color 0.2s;
+  }
+  .btn-copy:hover { border-color: var(--accent3); color: var(--accent3); }
+  .btn-copy.copied { border-color: var(--accent3); color: var(--accent3); }
+
+  .report-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .report-output {
+    padding: 24px;
+    font-family: var(--mono);
+    font-size: 12px;
+    line-height: 1.8;
+    white-space: pre-wrap;
+    color: var(--text);
+    max-height: 600px;
+    overflow-y: auto;
+    tab-size: 2;
+  }
+  .report-output .report-placeholder {
+    text-align: center;
+    padding: 40px 20px;
+    color: var(--muted);
+  }
+  .report-output .report-placeholder .rp-icon {
+    font-size: 32px;
+    margin-bottom: 10px;
+    opacity: 0.4;
+  }
+  .report-output .report-placeholder .rp-title {
+    font-size: 13px;
+    font-weight: 600;
+    font-family: var(--sans);
+    color: var(--text);
+    opacity: 0.5;
+    margin-bottom: 5px;
+  }
+  .report-status {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--muted);
+    padding: 0;
+    min-height: 14px;
+  }
+  .report-status.error { color: var(--danger); }
+  .report-status.success { color: var(--accent3); }
+
+  /* scrollbar for report */
+  .report-output::-webkit-scrollbar { width: 6px; }
+  .report-output::-webkit-scrollbar-track { background: transparent; }
+  .report-output::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── LLM CONFIG ── */
+  .llm-config {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px 22px;
+    margin-top: 2px;
+  }
+  .llm-toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .llm-toggle-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .llm-toggle-hint {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--muted);
+  }
+  .toggle-switch {
+    position: relative;
+    display: inline-block;
+    width: 38px;
+    height: 20px;
+    flex-shrink: 0;
+  }
+  .toggle-switch input { opacity: 0; width: 0; height: 0; }
+  .toggle-slider {
+    position: absolute;
+    cursor: pointer;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: var(--surface2);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    transition: background 0.25s, border-color 0.25s;
+  }
+  .toggle-slider::before {
+    content: '';
+    position: absolute;
+    height: 14px;
+    width: 14px;
+    left: 2px;
+    bottom: 2px;
+    background: var(--muted);
+    border-radius: 50%;
+    transition: transform 0.25s, background 0.25s;
+  }
+  .toggle-switch input:checked + .toggle-slider {
+    background: rgba(124,95,247,0.2);
+    border-color: var(--accent2);
+  }
+  .toggle-switch input:checked + .toggle-slider::before {
+    transform: translateX(18px);
+    background: var(--accent2);
+  }
+  .llm-fields {
+    display: flex;
+    align-items: flex-end;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 16px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    animation: fadeIn 0.25s ease;
+  }
+  .llm-fields .config-group input,
+  .llm-fields .config-group select {
+    min-width: 180px;
+  }
+  .llm-test-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  @keyframes fadeIn {
+    from { opacity: 0; transform: translateY(-6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  @media (max-width: 768px) {
+    .config-panel { padding: 16px; }
+    .main { padding: 16px; }
+    .chart-grid, .chart-grid.wide { grid-template-columns: 1fr; }
+    .stat-grid { grid-template-columns: 1fr 1fr; }
+    .topbar { padding: 0 16px; }
+    .llm-fields { flex-direction: column; align-items: stretch; }
+    .llm-fields .config-group input,
+    .llm-fields .config-group select { min-width: 100%; }
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="topbar-brand">
+    <div class="dot"></div>
+    Azure DevOps — Work Hours
+  </div>
+  <div class="topbar-right">
+    <span class="badge-live" id="last-updated">NOT LOADED</span>
+  </div>
+</div>
+
+<!-- CONFIG PANEL -->
+<div class="config-panel">
+  <div class="config-group">
+    <label>Organization</label>
+    <input type="text" id="org" value="Organization Name" />
+  </div>
+  <div class="config-group">
+    <label>Project</label>
+    <input type="text" id="project" value="Project Name" />
+  </div>
+  <div class="config-group">
+    <label>Personal Access Token</label>
+    <input type="password" id="pat" value="XXXX" />
+  </div>
+  <div class="config-group">
+    <label>Your Email (if auto-detect fails)</label>
+    <input type="text" id="user-email" value="Your HD Email ID" />
+  </div>
+  <div class="config-group">
+    <label>Date range</label>
+    <select id="date-range">
+      <option value="7">Last 7 days</option>
+      <option value="14">Last 14 days</option>
+      <option value="30" selected>Last 30 days</option>
+      <option value="90">Last 90 days</option>
+    </select>
+  </div>
+  <button class="btn-fetch" id="fetch-btn" onclick="fetchData()">Fetch Data</button>
+  <button class="btn-demo" onclick="loadDemo()">Load Demo</button>
+</div>
+
+<!-- MAIN -->
+<div class="main">
+  <div id="status-msg">Enter your Azure DevOps credentials above, or click "Load Demo" to preview.</div>
+
+  <!-- STAT CARDS -->
+  <div class="stat-grid">
+    <div class="stat-card today">
+      <div class="stat-label">Today</div>
+      <div class="stat-value" id="stat-today">–</div>
+      <div class="stat-sub" id="stat-today-sub">hours logged</div>
+    </div>
+    <div class="stat-card week">
+      <div class="stat-label">This Week</div>
+      <div class="stat-value" id="stat-week">–</div>
+      <div class="stat-sub" id="stat-week-sub">hours total</div>
+    </div>
+    <div class="stat-card month">
+      <div class="stat-label">This Month</div>
+      <div class="stat-value" id="stat-month">–</div>
+      <div class="stat-sub" id="stat-month-sub">hours total</div>
+    </div>
+    <div class="stat-card avg">
+      <div class="stat-label">Daily Average</div>
+      <div class="stat-value" id="stat-avg">–</div>
+      <div class="stat-sub">hrs/day (active days)</div>
+    </div>
+    <div class="stat-card tasks">
+      <div class="stat-label">Tasks Touched</div>
+      <div class="stat-value" id="stat-tasks">–</div>
+      <div class="stat-sub">in selected period</div>
+    </div>
+  </div>
+
+  <!-- CHARTS ROW 1 -->
+  <div class="chart-grid wide">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Daily Completed Work</div>
+          <div class="chart-sub">Hours from CompletedWork deltas · hover for details</div>
+        </div>
+        <div class="period-tabs">
+          <button class="period-tab active" onclick="switchDailyView('bar', this)">Bar</button>
+          <button class="period-tab" onclick="switchDailyView('line', this)">Line</button>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="daily-chart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Week Distribution</div>
+          <div class="chart-sub">Total & avg per weekday · line = avg</div>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="weekday-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- CHARTS ROW 2 -->
+  <div class="chart-grid">
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Weekly Totals</div>
+          <div class="chart-sub">YYYY-Wnn · hover for full date range</div>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="weekly-chart"></canvas>
+      </div>
+    </div>
+    <div class="chart-card">
+      <div class="chart-header">
+        <div>
+          <div class="chart-title">Monthly View</div>
+          <div class="chart-sub">Highlighted = current month</div>
+        </div>
+      </div>
+      <div class="chart-canvas-wrap">
+        <canvas id="monthly-chart"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- TASKS TABLE -->
+  <div class="tasks-section">
+    <div class="section-header">
+      <span>Task Breakdown</span>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <input type="date" id="table-from" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;border-radius:8px;outline:none;" />
+        <span style="font-family:var(--mono);font-size:11px;color:var(--muted);">to</span>
+        <input type="date" id="table-to" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:12px;padding:6px 10px;border-radius:8px;outline:none;" />
+        <button onclick="filterTable()" style="background:var(--surface2);border:1px solid var(--border);color:var(--text);font-family:var(--mono);font-size:11px;padding:6px 14px;border-radius:8px;cursor:pointer;transition:border-color 0.2s,color 0.2s;" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--text)'">Apply</button>
+        <span id="table-count" style="font-size:11px;font-family:var(--mono);color:var(--muted)"></span>
+      </div>
+    </div>
+    <div class="table-wrap">
+      <div id="table-body">
+        <div class="empty-state">
+          <div class="empty-icon">📊</div>
+          <div class="empty-title">No data yet</div>
+          <div class="empty-sub">Connect to Azure DevOps or load demo data</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════════════════════════════════ -->
+  <!-- DAILY REPORT GENERATOR                      -->
+  <!-- ═══════════════════════════════════════════ -->
+  <div class="report-section">
+    <div class="report-header">
+      <div class="report-header-left">
+        <span class="section-title">Daily Report Generator</span>
+        <span id="report-status" class="report-status"></span>
+      </div>
+      <div class="report-controls">
+        <input type="date" id="report-date" />
+        <button class="btn-report" id="report-btn" onclick="generateDailyReport()">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+          Generate Report
+        </button>
+        <button class="btn-copy" id="copy-btn" onclick="copyReport()" style="display:none;">Copy to Clipboard</button>
+      </div>
+    </div>
+
+    <!-- LLM Config Panel -->
+    <div class="llm-config">
+      <div class="llm-toggle-row">
+        <label class="toggle-switch">
+          <input type="checkbox" id="use-ai-toggle" onchange="toggleAIConfig()" />
+          <span class="toggle-slider"></span>
+        </label>
+        <span class="llm-toggle-label">Use AI for report generation</span>
+        <span class="llm-toggle-hint">(connect to local LLM server like Qwen, LLaMA, etc.)</span>
+      </div>
+      <div class="llm-fields" id="llm-fields" style="display:none;">
+        <div class="config-group">
+          <label>LLM Server URL</label>
+          <input type="text" id="llm-url" value="http://192.168.100.14:5000" placeholder="http://192.168.100.14:5000" />
+        </div>
+        <div class="config-group">
+          <label>Model Name</label>
+          <input type="text" id="llm-model" value="qwen36" placeholder="qwen36" />
+        </div>
+        <div class="config-group">
+          <label>API Key (if required)</label>
+          <input type="text" id="llm-key" value="dummy-key" placeholder="dummy-key" />
+        </div>
+        <div class="config-group">
+          <label>API Format</label>
+          <select id="llm-format">
+            <option value="anthropic" selected>Anthropic Compatible (/v1/messages)</option>
+            <option value="openai">OpenAI Compatible (/v1/chat/completions)</option>
+          </select>
+        </div>
+        <div class="llm-test-row">
+          <button class="btn-demo" onclick="testLLMConnection()">Test Connection</button>
+          <span id="llm-test-status" class="report-status"></span>
+        </div>
+        <div class="llm-cors-help" style="width:100%;margin-top:8px;">
+          <details style="font-family:var(--mono);font-size:11px;color:var(--muted);line-height:1.7;">
+            <summary style="cursor:pointer;color:var(--warn);font-weight:500;">⚠ CORS fix — required for browser → local LLM</summary>
+            <div style="margin-top:10px;padding:12px;background:var(--bg);border-radius:8px;border:1px solid var(--border);">
+              Your LLM server at <code style="color:var(--accent);">192.168.100.14:5000</code> doesn't send CORS headers,
+              so the browser blocks requests from this page. Two ways to fix:<br><br>
+
+              <strong style="color:var(--accent);">Fix 1 — Run a CORS proxy (easiest, ~30 sec)</strong><br>
+              Save this as <code style="color:var(--accent);">cors_proxy.py</code> on ANY machine on your network and run it:<br>
+              <pre style="color:var(--accent3);padding:10px;margin:8px 0;background:var(--surface2);border-radius:6px;overflow-x:auto;white-space:pre;font-size:10px;line-height:1.5;">
+# cors_proxy.py — run: python cors_proxy.py
+# Proxies requests to your LLM server with CORS headers added
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import urllib.request, json
+
+LLM_TARGET = "http://192.168.100.14:5000"  # your actual LLM
+PROXY_PORT = 5001                            # port this proxy listens on
+
+class CORSProxy(BaseHTTPRequestHandler):
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self._cors_headers()
+        self.end_headers()
+
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length)
+        url = LLM_TARGET + self.path
+        req = urllib.request.Request(url, data=body, method="POST")
+        req.add_header("Content-Type", "application/json")
+        if self.headers.get("Authorization"):
+            req.add_header("Authorization", self.headers["Authorization"])
+        if self.headers.get("x-api-key"):
+            req.add_header("x-api-key", self.headers["x-api-key"])
+        try:
+            with urllib.request.urlopen(req) as resp:
+                data = resp.read()
+                self.send_response(resp.status)
+                self._cors_headers()
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(data)
+        except Exception as e:
+            self.send_response(502)
+            self._cors_headers()
+            self.end_headers()
+            self.wfile.write(json.dumps({"error": str(e)}).encode())
+
+    def _cors_headers(self):
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type, Authorization, x-api-key")
+
+    def log_message(self, fmt, *a):
+        print(f"[proxy] {a[0]} {a[1]}")
+
+print(f"CORS proxy on :{PROXY_PORT} → {LLM_TARGET}")
+HTTPServer(("0.0.0.0", PROXY_PORT), CORSProxy).serve_forever()</pre>
+              Then change the URL above to: <code style="color:var(--accent3);">http://192.168.100.14:5001</code> (or <code>localhost:5001</code> if proxy runs on your PC)<br><br>
+
+              <strong style="color:var(--accent);">Fix 2 — Add CORS directly to your LLM server</strong><br>
+              If it's <strong>FastAPI</strong>: add <code style="color:var(--accent);">CORSMiddleware</code> with <code>allow_origins=["*"]</code><br>
+              If it's <strong>Flask</strong>: <code style="color:var(--accent);">pip install flask-cors</code> and <code>CORS(app)</code><br>
+              If it's <strong>LiteLLM</strong>: <code style="color:var(--accent);">litellm --cors_allow_origin "*"</code>
+            </div>
+          </details>
+        </div>
+      </div>
+    </div>
+
+    <div class="report-card">
+      <div class="report-output" id="report-output">
+        <div class="report-placeholder">
+          <div class="rp-icon">📝</div>
+          <div class="rp-title">No report generated yet</div>
+          <div>Fetch data first, then pick a date and click "Generate Report".<br>Enable AI toggle to use your local LLM for richer reports, or generate offline.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note-box">
+    <strong>⚠ How hours are calculated:</strong> The stat cards (Today / This Week / This Month) and all charts are computed from the <em>CompletedWork history deltas</em> — each task's revision history is inspected to find the actual hours added on each specific day. This matches your task breakdown totals.<br><br>
+    <strong>Daily Report:</strong> Two modes — <em>Offline</em> (instant, rule-based categorization) or <em>AI-powered</em> (toggle on, connect to your local LLM like Qwen/LLaMA via OpenAI-compatible API for richer, context-aware reports).<br><br>
+    <strong>PAT scope needed:</strong> Work Items (Read) · Token expires as configured in your DevOps org settings.
+  </div>
+</div>
+
+<script>
+// ── CHART INSTANCES ──
+let dailyChart, weekdayChart, weeklyChart, monthlyChart;
+let currentDailyType = 'bar';
+let globalDailyData = null;
+
+// ── GLOBAL STATE for report generation ──
+// Stores the full task list + per-task daily history after fetch
+let globalTasks = [];        // { id, title, state, completedWork, remainingWork, originalEstimate, lastChanged, url }
+let globalDayMap = {};       // dateKey -> total hours
+let globalTaskDayMap = {};   // taskId -> { dateKey -> delta }
+let globalOrg = '';
+let globalProject = '';
+
+// Set default report date to today
+document.addEventListener('DOMContentLoaded', () => {
+  const today = new Date();
+  document.getElementById('report-date').value = dateKey(today);
+  document.getElementById('table-to').value = dateKey(today);
+  const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  document.getElementById('table-from').value = dateKey(monthStart);
+});
+
+const CHART_DEFAULTS = {
+  responsive: true,
+  maintainAspectRatio: false,
+  plugins: { legend: { display: false }, tooltip: {
+    backgroundColor: '#1a1e2b',
+    borderColor: '#252a3a',
+    borderWidth: 1,
+    titleFont: { family: 'DM Mono', size: 11 },
+    bodyFont: { family: 'DM Mono', size: 12 },
+    padding: 10,
+    callbacks: { label: ctx => ` ${ctx.parsed.y?.toFixed(1) ?? ctx.parsed.toFixed(1)} hrs` }
+  }},
+  scales: {
+    x: {
+      grid: { color: '#1e2230', drawTicks: false },
+      ticks: { color: '#6b7394', font: { family: 'DM Mono', size: 10 } }
+    },
+    y: {
+      grid: { color: '#1e2230', drawTicks: false },
+      ticks: { color: '#6b7394', font: { family: 'DM Mono', size: 10 },
+                callback: v => v + 'h' }
+    }
+  }
+};
+
+function destroyChart(c) { if (c) c.destroy(); }
+
+// ── HELPERS ──
+function dateKey(d) {
+  const dt = d instanceof Date ? d : new Date(d);
+  return dt.getFullYear() + '-' +
+    String(dt.getMonth()+1).padStart(2,'0') + '-' +
+    String(dt.getDate()).padStart(2,'0');
+}
+function getISOWeekAndYear(dateStr) {
+  const dt = new Date(dateStr + 'T00:00:00');
+  const day = dt.getDay() || 7;
+  const thursday = new Date(dt);
+  thursday.setDate(dt.getDate() + 4 - day);
+  const jan1 = new Date(thursday.getFullYear(), 0, 1);
+  const weekNum = Math.ceil(((thursday - jan1) / 86400000 + 1) / 7);
+  const year = thursday.getFullYear();
+  const mon = new Date(dt); mon.setDate(dt.getDate() - (day - 1));
+  const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+  const fmtShort = d => d.toLocaleDateString('en', {month:'short', day:'numeric'});
+  const label = year + '-W' + String(weekNum).padStart(2,'0') +
+    ' (' + fmtShort(mon) + '–' + fmtShort(sun) + ')';
+  const key = year + '-W' + String(weekNum).padStart(2,'0');
+  return { year, week: weekNum, key, label };
+}
+function monthKey(dateStr) {
+  const dt = new Date(dateStr + 'T00:00:00');
+  const sortKey = dt.getFullYear() + '-' + String(dt.getMonth()+1).padStart(2,'0');
+  const label = dt.toLocaleDateString('en', {month:'long', year:'numeric'});
+  return { sortKey, label };
+}
+function fmtDateFull(s) {
+  const dt = new Date(s + 'T00:00:00');
+  return dt.toLocaleDateString('en', {weekday:'short', month:'short', day:'numeric'});
+}
+function fmtApiDate(isoStr) {
+  if (!isoStr || typeof isoStr !== 'string') return '–';
+  const dt = new Date(isoStr);
+  if (isNaN(dt.getTime())) return isoStr;
+  return dt.toLocaleDateString('en', {month:'short', day:'numeric', year:'numeric'});
+}
+function roundH(v) { return Math.round(v * 10) / 10; }
+
+// Strip HTML tags from Azure DevOps rich-text fields (Description, AcceptanceCriteria)
+function stripHtml(html) {
+  if (!html) return '';
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  return (tmp.textContent || tmp.innerText || '').replace(/\s+/g, ' ').trim();
+}
+
+function setStatus(msg, type='') {
+  const el = document.getElementById('status-msg');
+  el.textContent = msg;
+  el.className = type;
+}
+function setReportStatus(msg, type='') {
+  const el = document.getElementById('report-status');
+  el.textContent = msg;
+  el.className = 'report-status' + (type ? ' ' + type : '');
+}
+
+// ── Build task URL ──
+function taskUrl(org, project, id) {
+  return `https://dev.azure.com/${encodeURIComponent(org)}/${encodeURIComponent(project)}/_workitems/edit/${id}`;
+}
+
+function updateStats(dayMap, tasks) {
+  const today = dateKey(new Date());
+  const todayH = roundH(dayMap[today] || 0);
+
+  const now = new Date();
+  const mon = new Date(now); mon.setDate(now.getDate() - (now.getDay()||7) + 1); mon.setHours(0,0,0,0);
+  let weekH = 0;
+  Object.entries(dayMap).forEach(([d, h]) => {
+    const dt = new Date(d + 'T00:00:00');
+    if (dt >= mon && dt <= now) weekH += h;
+  });
+
+  const mStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  let monthH = 0;
+  Object.entries(dayMap).forEach(([d, h]) => {
+    const dt = new Date(d + 'T00:00:00');
+    if (dt >= mStart && dt <= now) monthH += h;
+  });
+
+  const activeDays = Object.values(dayMap).filter(h => h > 0).length || 1;
+  const totalH = Object.values(dayMap).reduce((a,b) => a+b, 0);
+  const avgH = roundH(totalH / activeDays);
+
+  document.getElementById('stat-today').textContent = todayH + 'h';
+  document.getElementById('stat-week').textContent = roundH(weekH) + 'h';
+  document.getElementById('stat-month').textContent = roundH(monthH) + 'h';
+  document.getElementById('stat-avg').textContent = avgH + 'h';
+  document.getElementById('stat-tasks').textContent = tasks.length;
+  document.getElementById('last-updated').textContent = 'UPDATED ' + new Date().toLocaleTimeString('en', {hour:'2-digit', minute:'2-digit'});
+}
+
+function buildCharts(dayMap) {
+  const sorted = Object.keys(dayMap).sort();
+  const dailyLabels = sorted.map(d => fmtDateFull(d));
+  const dailyVals   = sorted.map(d => roundH(dayMap[d]));
+  const dailyColors = dailyVals.map(v => v > 0 ? 'rgba(79,142,247,0.75)' : 'rgba(79,142,247,0.12)');
+  globalDailyData = { labels: dailyLabels, values: dailyVals, colors: dailyColors, rawDates: sorted };
+  renderDailyChart(currentDailyType);
+
+  const wdNames  = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const wdTotals = [0,0,0,0,0,0,0];
+  const wdCounts = [0,0,0,0,0,0,0];
+  sorted.forEach(d => {
+    if (dayMap[d] <= 0) return;
+    const dt  = new Date(d + 'T00:00:00');
+    const idx = (dt.getDay() + 6) % 7;
+    wdTotals[idx] += dayMap[d];
+    wdCounts[idx]++;
+  });
+  const wdAvg = wdTotals.map((t, i) => wdCounts[i] > 0 ? roundH(t / wdCounts[i]) : 0);
+  destroyChart(weekdayChart);
+  weekdayChart = new Chart(document.getElementById('weekday-chart'), {
+    type: 'bar',
+    data: {
+      labels: wdNames,
+      datasets: [
+        { label: 'Total hrs', data: wdTotals.map(roundH), backgroundColor: wdNames.map((_,i) => i < 5 ? 'rgba(124,95,247,0.7)' : 'rgba(107,115,148,0.25)'), borderRadius: 5, borderSkipped: false, yAxisID: 'y' },
+        { label: 'Avg hrs/day', data: wdAvg, type: 'line', borderColor: '#f5a623', backgroundColor: 'transparent', borderWidth: 2, pointBackgroundColor: '#f5a623', pointRadius: 4, tension: 0.3, yAxisID: 'y' }
+      ]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: {
+        ...CHART_DEFAULTS.plugins,
+        legend: { display: true, labels: { color: '#6b7394', font: { family: 'DM Mono', size: 10 }, boxWidth: 12 } },
+        tooltip: { ...CHART_DEFAULTS.plugins.tooltip, callbacks: {
+          title: ctx => { const i = ctx[0].dataIndex; return wdNames[i] + ' (' + wdCounts[i] + ' day' + (wdCounts[i]!==1?'s':'') + ' in range)'; },
+          label: ctx => ctx.dataset.label + ': ' + ctx.parsed.y.toFixed(1) + 'h'
+        }}
+      }
+    }
+  });
+
+  const weekEntries = {};
+  sorted.forEach(d => {
+    const { key, label } = getISOWeekAndYear(d);
+    if (!weekEntries[key]) weekEntries[key] = { label, total: 0 };
+    weekEntries[key].total += dayMap[d];
+  });
+  const wkSorted = Object.keys(weekEntries).sort();
+  const wkLabels = wkSorted.map(k => weekEntries[k].label);
+  const wkVals   = wkSorted.map(k => roundH(weekEntries[k].total));
+  destroyChart(weeklyChart);
+  weeklyChart = new Chart(document.getElementById('weekly-chart'), {
+    type: 'bar',
+    data: {
+      labels: wkLabels,
+      datasets: [{ data: wkVals, backgroundColor: wkVals.map(v => v > 0 ? 'rgba(62,207,142,0.65)' : 'rgba(62,207,142,0.1)'), borderColor: '#3ecf8e', borderWidth: 1.5, borderRadius: 6, borderSkipped: false }]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: { ...CHART_DEFAULTS.plugins, tooltip: { ...CHART_DEFAULTS.plugins.tooltip, callbacks: {
+        title: ctx => wkLabels[ctx[0].dataIndex], label: ctx => ' Total: ' + ctx.parsed.y.toFixed(1) + 'h'
+      }}},
+      scales: { ...CHART_DEFAULTS.scales, x: { ...CHART_DEFAULTS.scales.x, ticks: { color: '#6b7394', font: { family: 'DM Mono', size: 9 }, maxRotation: 30, callback: function(val, idx) { return wkSorted[idx]; } } } }
+    }
+  });
+
+  const moEntries = {};
+  sorted.forEach(d => {
+    const { sortKey, label } = monthKey(d);
+    if (!moEntries[sortKey]) moEntries[sortKey] = { label, total: 0 };
+    moEntries[sortKey].total += dayMap[d];
+  });
+  const moSorted = Object.keys(moEntries).sort();
+  const moLabels = moSorted.map(k => moEntries[k].label);
+  const moVals   = moSorted.map(k => roundH(moEntries[k].total));
+  destroyChart(monthlyChart);
+  monthlyChart = new Chart(document.getElementById('monthly-chart'), {
+    type: 'bar',
+    data: {
+      labels: moLabels,
+      datasets: [{ data: moVals, backgroundColor: moVals.map((v,i) => { const now = new Date(); const curKey = now.getFullYear() + '-' + String(now.getMonth()+1).padStart(2,'0'); return moSorted[i] === curKey ? 'rgba(245,166,35,0.9)' : 'rgba(245,166,35,0.5)'; }), borderColor: '#f5a623', borderWidth: 1.5, borderRadius: 6, borderSkipped: false }]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: { ...CHART_DEFAULTS.plugins, tooltip: { ...CHART_DEFAULTS.plugins.tooltip, callbacks: { title: ctx => moLabels[ctx[0].dataIndex], label: ctx => ' Total: ' + ctx.parsed.y.toFixed(1) + 'h' } } },
+      scales: { ...CHART_DEFAULTS.scales, x: { ...CHART_DEFAULTS.scales.x, ticks: { color: '#6b7394', font: { family: 'DM Mono', size: 10 }, maxRotation: 20 } } }
+    }
+  });
+}
+
+function renderDailyChart(type) {
+  if (!globalDailyData) return;
+  destroyChart(dailyChart);
+  const isLine = type === 'line';
+  const n = globalDailyData.values.length;
+  const maxTicks = Math.min(n, 14);
+  const step = Math.max(1, Math.floor(n / maxTicks));
+  dailyChart = new Chart(document.getElementById('daily-chart'), {
+    type: isLine ? 'line' : 'bar',
+    data: {
+      labels: globalDailyData.labels,
+      datasets: [{
+        data: globalDailyData.values,
+        backgroundColor: isLine ? 'rgba(79,142,247,0.12)' : globalDailyData.colors,
+        borderColor: '#4f8ef7', borderWidth: isLine ? 2 : 1, borderRadius: isLine ? 0 : 5, borderSkipped: false,
+        tension: 0.4, fill: isLine,
+        pointBackgroundColor: globalDailyData.values.map(v => v > 0 ? '#4f8ef7' : 'transparent'),
+        pointRadius: isLine ? globalDailyData.values.map(v => v > 0 ? 3 : 0) : 0, pointHoverRadius: 5
+      }]
+    },
+    options: {
+      ...CHART_DEFAULTS,
+      plugins: { ...CHART_DEFAULTS.plugins, tooltip: { ...CHART_DEFAULTS.plugins.tooltip, callbacks: {
+        title: ctx => globalDailyData.labels[ctx[0].dataIndex],
+        label: ctx => ctx.parsed.y > 0 ? ' ' + ctx.parsed.y.toFixed(1) + ' hrs worked' : ' No hours logged'
+      }}},
+      scales: { ...CHART_DEFAULTS.scales, x: { grid: { color: '#1e2230', drawTicks: false }, ticks: { color: '#6b7394', font: { family: 'DM Mono', size: 9 }, maxRotation: 35, callback: function(val, idx) { return idx % step === 0 ? globalDailyData.labels[idx] : ''; } } } }
+    }
+  });
+}
+
+function switchDailyView(type, btn) {
+  currentDailyType = type;
+  document.querySelectorAll('.period-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+  renderDailyChart(type);
+}
+
+function filterTable() {
+  const fromVal = document.getElementById('table-from').value;
+  const toVal   = document.getElementById('table-to').value;
+  let filtered = globalTasks;
+  if (fromVal) {
+    const from = new Date(fromVal + 'T00:00:00');
+    filtered = filtered.filter(t => !t.lastChangedRaw || new Date(t.lastChangedRaw) >= from);
+  }
+  if (toVal) {
+    const to = new Date(toVal + 'T23:59:59');
+    filtered = filtered.filter(t => !t.lastChangedRaw || new Date(t.lastChangedRaw) <= to);
+  }
+  buildTable(filtered);
+}
+
+function buildTable(tasks) {
+  const org = globalOrg;
+  const project = globalProject;
+  const maxH = Math.max(...tasks.map(t => t.completedWork), 1);
+  if (!tasks.length) {
+    document.getElementById('table-body').innerHTML = `<div class="empty-state"><div class="empty-icon">🎯</div><div class="empty-title">No tasks found</div><div class="empty-sub">Try expanding the date range</div></div>`;
+    document.getElementById('table-count').textContent = '';
+    return;
+  }
+  document.getElementById('table-count').textContent = tasks.length + ' tasks';
+  const rows = tasks.sort((a,b) => new Date(b.lastChanged) - new Date(a.lastChanged)).map(t => {
+    const pct = Math.round((t.completedWork / maxH) * 100);
+    const stateClass = t.state === 'Active' ? 'state-active' : t.state === 'Closed' ? 'state-closed' : 'state-new';
+    const url = t.url || taskUrl(org, project, t.id);
+    return `<tr>
+      <td><div class="task-title"><a href="${url}" target="_blank" rel="noopener">${t.title}<span class="link-icon">↗</span></a></div></td>
+      <td><span class="task-state ${stateClass}">${t.state}</span></td>
+      <td><div class="hours-cell" style="color:var(--accent)">${roundH(t.completedWork)}h</div><div class="hours-bar"><div class="hours-fill" style="width:${pct}%"></div></div></td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${roundH(t.remainingWork)}h</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${roundH(t.originalEstimate || 0)}h</td>
+      <td style="font-family:var(--mono);font-size:11px;color:var(--muted)">${t.lastChanged}</td>
+    </tr>`;
+  }).join('');
+  document.getElementById('table-body').innerHTML = `
+    <table>
+      <thead><tr>
+        <th>Task</th><th>State</th><th>Completed Work</th><th>Remaining</th><th>Original Est.</th><th>Last Changed</th>
+      </tr></thead>
+      <tbody>${rows}</tbody>
+    </table>`;
+}
+
+// ══════════════════════════════════════════════
+// AZURE DEVOPS FETCH
+// ══════════════════════════════════════════════
+async function fetchData() {
+  const org = document.getElementById('org').value.trim();
+  const project = document.getElementById('project').value.trim();
+  const pat = document.getElementById('pat').value.trim();
+  const manualEmail = document.getElementById('user-email').value.trim();
+  const days = parseInt(document.getElementById('date-range').value);
+
+  if (!org || !project || !pat) {
+    setStatus('Please fill in Organization, Project and PAT fields.', 'error'); return;
+  }
+
+  // Store globally for task URLs + report
+  globalOrg = org;
+  globalProject = project;
+
+  const btn = document.getElementById('fetch-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Fetching…';
+
+  const headers = { 'Content-Type': 'application/json', 'Authorization': 'Basic ' + btoa(':' + pat) };
+
+  const rangeDate = new Date();
+  rangeDate.setDate(rangeDate.getDate() - days - 1);
+  const rangeStr = rangeDate.toISOString().split('T')[0];
+
+  try {
+    // ── STEP 1: Resolve identity ──
+    setStatus('Resolving your Azure DevOps identity…');
+    let myIdentity = manualEmail || null;
+
+    if (!myIdentity) {
+      try {
+        const connRes = await fetch(`https://dev.azure.com/${org}/_apis/connectionData?api-version=7.1`, { headers });
+        if (connRes.ok) {
+          const connData = await connRes.json();
+          myIdentity = connData.authenticatedUser?.providerDisplayName || null;
+          if (!myIdentity && connData.authenticatedUser?.id) {
+            const idRes = await fetch(`https://vssps.dev.azure.com/${org}/_apis/identities?subjectDescriptors=${connData.authenticatedUser.subjectDescriptor}&api-version=7.1`, { headers });
+            if (idRes.ok) {
+              const idData = await idRes.json();
+              myIdentity = idData.value?.[0]?.providerDisplayName || null;
+            }
+          }
+        }
+      } catch(e) {}
+    }
+
+    let assignedToClause = '[System.AssignedTo] = @Me';
+    if (myIdentity) {
+      assignedToClause = `[System.AssignedTo] = '${myIdentity}'`;
+    }
+
+    setStatus(`Identity: ${myIdentity || '@Me (fallback)'}. Querying tasks…`);
+    if (myIdentity && !manualEmail) {
+      document.getElementById('user-email').placeholder = myIdentity;
+    }
+
+    const wiqlQuery = `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Task' AND ${assignedToClause} AND [System.ChangedDate] >= '${rangeStr}' ORDER BY [System.ChangedDate] DESC`;
+
+    const wiqlRes = await fetch(`https://dev.azure.com/${org}/${project}/_apis/wit/wiql?api-version=7.1`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ query: wiqlQuery })
+    });
+    if (!wiqlRes.ok) {
+      const errText = await wiqlRes.text();
+      throw new Error(`WIQL failed (${wiqlRes.status}): ${errText.substring(0, 200)}`);
+    }
+    const wiqlData = await wiqlRes.json();
+    const allIds = wiqlData.workItems.map(w => w.id);
+
+    // ── Also fetch ALL Active/New tasks (no date restriction) ──
+    // These appear in In Progress / To Do sections even if not touched recently
+    try {
+      const activeRes = await fetch(`https://dev.azure.com/${org}/${project}/_apis/wit/wiql?api-version=7.1`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ query: `SELECT [System.Id] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Task' AND ${assignedToClause} AND [System.State] IN ('Active', 'New', 'Proposed') ORDER BY [System.ChangedDate] DESC` })
+      });
+      if (activeRes.ok) {
+        const activeData = await activeRes.json();
+        const existingSet = new Set(allIds);
+        activeData.workItems.forEach(w => {
+          if (!existingSet.has(w.id)) { allIds.push(w.id); existingSet.add(w.id); }
+        });
+      }
+    } catch(e) {}
+
+    if (!allIds.length) {
+      setStatus('No tasks found with AssignedTo filter. Trying without filter to diagnose…');
+      const fallbackRes = await fetch(`https://dev.azure.com/${org}/${project}/_apis/wit/wiql?api-version=7.1`, {
+        method: 'POST', headers,
+        body: JSON.stringify({ query: `SELECT [System.Id],[System.AssignedTo] FROM WorkItems WHERE [System.TeamProject] = @project AND [System.WorkItemType] = 'Task' AND [System.ChangedDate] >= '${rangeStr}' ORDER BY [System.ChangedDate] DESC` })
+      });
+      let hint = '';
+      if (fallbackRes.ok) {
+        const fbData = await fallbackRes.json();
+        if (fbData.workItems?.length) {
+          const peekRes = await fetch(
+            `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${fbData.workItems.slice(0,3).map(w=>w.id).join(',')}&fields=System.AssignedTo,System.Title&api-version=7.1`,
+            { headers }
+          );
+          if (peekRes.ok) {
+            const peekData = await peekRes.json();
+            const assignees = [...new Set(peekData.value.map(i => i.fields['System.AssignedTo']?.displayName || i.fields['System.AssignedTo'] || 'Unknown'))];
+            hint = ` Tasks exist but are assigned to: "${assignees.join('", "')}". Your detected identity was "${myIdentity || '@Me'}". Enter your exact display name or email in the "Your Email" field and retry.`;
+          }
+        } else {
+          hint = ' No tasks at all exist in this project in the selected range.';
+        }
+      }
+      setStatus(`No tasks found matching your identity.${hint}`, 'error');
+      btn.disabled = false; btn.textContent = 'Fetch Data'; return;
+    }
+
+    setStatus(`Found ${allIds.length} tasks. Fetching details…`);
+
+    // ── Fetch in batches of 200 ──
+    const allItems = [];
+    for (let i = 0; i < allIds.length; i += 200) {
+      const batch = allIds.slice(i, i + 200);
+      const detRes = await fetch(
+        `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${batch.join(',')}&fields=System.Title,System.State,System.ChangedDate,System.Description,Microsoft.VSTS.Common.AcceptanceCriteria,Microsoft.VSTS.Scheduling.CompletedWork,Microsoft.VSTS.Scheduling.RemainingWork,Microsoft.VSTS.Scheduling.OriginalEstimate,System.Parent&api-version=7.1`,
+        { headers }
+      );
+      if (!detRes.ok) throw new Error(`Work item detail fetch failed (${detRes.status})`);
+      const detData = await detRes.json();
+      allItems.push(...detData.value);
+    }
+
+    const relevantItems = allItems.filter(item => {
+      const cw = item.fields['Microsoft.VSTS.Scheduling.CompletedWork'];
+      const rw = item.fields['Microsoft.VSTS.Scheduling.RemainingWork'];
+      return (cw && cw > 0) || (rw && rw > 0);
+    });
+
+    if (!relevantItems.length) {
+      setStatus(`⚠ Found ${allItems.length} tasks but none have Completed Work or Remaining Work logged.`, 'error');
+      const tasks = allItems.map(item => ({
+        id: item.id,
+        title: item.fields['System.Title'] || 'Untitled',
+        state: item.fields['System.State'] || '–',
+        completedWork: 0, remainingWork: 0, originalEstimate: 0,
+        description: '',
+        lastChanged: fmtApiDate(item.fields['System.ChangedDate']),
+        url: taskUrl(org, project, item.id)
+      }));
+      globalTasks = tasks;
+      buildTable(tasks);
+      btn.disabled = false; btn.textContent = 'Fetch Data'; return;
+    }
+
+    setStatus(`Found ${relevantItems.length} tasks with hours logged. Fetching parent hierarchy…`);
+
+    // ── Step 2b: Fetch parent hierarchy (Epic / Feature / PBI) for breadcrumbs ──
+    const _parentMap = {};
+    const _fetchParentBatch = async (ids) => {
+      const toFetch = ids.filter(id => id && !_parentMap[id]);
+      if (!toFetch.length) return;
+      for (let i = 0; i < toFetch.length; i += 200) {
+        const batch = toFetch.slice(i, i + 200);
+        try {
+          const pRes = await fetch(
+            `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${batch.join(',')}&fields=System.Title,System.WorkItemType,System.Parent,System.Description,Microsoft.VSTS.Common.AcceptanceCriteria&api-version=7.1`,
+            { headers }
+          );
+          if (pRes.ok) {
+            const pData = await pRes.json();
+            pData.value.forEach(p => {
+              _parentMap[p.id] = {
+                title: p.fields['System.Title'] || 'Untitled',
+                type: p.fields['System.WorkItemType'] || '',
+                parentId: p.fields['System.Parent'] || null,
+                description: stripHtml(p.fields['System.Description'] || p.fields['Microsoft.VSTS.Common.AcceptanceCriteria'] || '')
+              };
+            });
+          }
+        } catch(e) {}
+      }
+    };
+    const _lvl1 = [...new Set(relevantItems.map(i => i.fields['System.Parent']).filter(Boolean))];
+    await _fetchParentBatch(_lvl1);
+    const _lvl2 = [...new Set(Object.values(_parentMap).map(p => p.parentId).filter(id => id && !_parentMap[id]))];
+    await _fetchParentBatch(_lvl2);
+    const _lvl3 = [...new Set(Object.values(_parentMap).map(p => p.parentId).filter(id => id && !_parentMap[id]))];
+    await _fetchParentBatch(_lvl3);
+    const _getBreadcrumb = (parentId) => {
+      const chain = [];
+      let cur = parentId;
+      const seen = new Set();
+      while (cur && _parentMap[cur] && !seen.has(cur)) {
+        seen.add(cur);
+        chain.unshift(_parentMap[cur].title);
+        cur = _parentMap[cur].parentId;
+      }
+      return chain.join(' / ');
+    };
+    const _getParentDesc = (parentId) => {
+      let cur = parentId;
+      const seen = new Set();
+      while (cur && _parentMap[cur] && !seen.has(cur)) {
+        seen.add(cur);
+        if (_parentMap[cur].description) return _parentMap[cur].description;
+        cur = _parentMap[cur].parentId;
+      }
+      return '';
+    };
+
+    setStatus(`Building task history…`);
+
+    // ── Step 3: Per-item history → true daily delta ──
+    const dayMap = {};
+    const taskDayMap = {};
+    const tasks = [];
+    let processed = 0;
+
+    for (const item of relevantItems) {
+      const f = item.fields;
+      const task = {
+        id: item.id,
+        title: f['System.Title'] || 'Untitled',
+        state: f['System.State'] || '–',
+        completedWork: f['Microsoft.VSTS.Scheduling.CompletedWork'] || 0,
+        remainingWork: f['Microsoft.VSTS.Scheduling.RemainingWork'] || 0,
+        originalEstimate: f['Microsoft.VSTS.Scheduling.OriginalEstimate'] || 0,
+        description: stripHtml(f['System.Description'] || f['Microsoft.VSTS.Common.AcceptanceCriteria'] || ''),
+        parentDescription: _getParentDesc(f['System.Parent']),
+        discussion: '',   // filled below from comments API
+        breadcrumb: _getBreadcrumb(f['System.Parent']),
+        lastChanged: fmtApiDate(f['System.ChangedDate']),
+        lastChangedRaw: f['System.ChangedDate'] || '',
+        url: taskUrl(org, project, item.id)
+      };
+      tasks.push(task);
+      taskDayMap[item.id] = {};
+
+      // Fetch work hour history + extract discussion from System.History entries
+      try {
+        const histRes = await fetch(
+          `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${item.id}/updates?api-version=7.1`,
+          { headers }
+        );
+        const histData = await histRes.json();
+        const histComments = [];
+        histData.value.forEach(upd => {
+          // Extract discussion comments stored in System.History field
+          const histField = upd.fields?.['System.History'];
+          if (histField?.newValue) {
+            const txt = stripHtml(histField.newValue);
+            if (txt.length > 5) histComments.push(txt);
+          }
+          // Extract daily work hour deltas — only count updates made by the assigned user,
+          // not admin adjustments, to avoid attributing hours to the wrong date.
+          const cwField = upd.fields?.['Microsoft.VSTS.Scheduling.CompletedWork'];
+          if (cwField) {
+            const changedBy = upd.revisedBy?.uniqueName || upd.revisedBy?.name || '';
+            const isOwnUpdate = !myIdentity ||
+              changedBy === myIdentity ||
+              changedBy.toLowerCase().includes(myIdentity.toLowerCase()) ||
+              myIdentity.toLowerCase().includes(changedBy.toLowerCase());
+            if (isOwnUpdate) {
+              const delta = (cwField.newValue || 0) - (cwField.oldValue || 0);
+              if (delta > 0) {
+                const localDate = new Date(upd.revisedDate);
+                const dk = `${localDate.getFullYear()}-${String(localDate.getMonth()+1).padStart(2,'0')}-${String(localDate.getDate()).padStart(2,'0')}`;
+                dayMap[dk] = (dayMap[dk] || 0) + delta;
+                taskDayMap[item.id][dk] = (taskDayMap[item.id][dk] || 0) + delta;
+              }
+            }
+          }
+        });
+        if (histComments.length) task.discussion = histComments.join('\n');
+      } catch(e) {}
+
+      // Supplement discussion with Comments API (try multiple versions)
+      for (const apiVer of ['7.1-preview.3', '6.1-preview.3', '5.1-preview.3']) {
+        try {
+          const commRes = await fetch(
+            `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${item.id}/comments?api-version=${apiVer}`,
+            { headers }
+          );
+          if (commRes.ok) {
+            const commData = await commRes.json();
+            const apiText = (commData.comments || [])
+              .filter(c => c.text).slice(0, 8)
+              .map(c => stripHtml(c.text)).filter(s => s.length > 5).join('\n');
+            if (apiText) task.discussion = [apiText, task.discussion].filter(Boolean).join('\n');
+            break;
+          }
+        } catch(e) {}
+      }
+
+      processed++;
+      if (processed % 5 === 0) {
+        setStatus(`Processing tasks… ${processed}/${relevantItems.length}`);
+      }
+    }
+
+    // ── Add remaining assigned tasks that had no logged hours (all states) ──
+    const relevantIdSet = new Set(relevantItems.map(i => i.id));
+    for (const item of allItems) {
+      if (relevantIdSet.has(item.id)) continue; // already processed above
+      const f = item.fields;
+      tasks.push({
+        id: item.id,
+        title: f['System.Title'] || 'Untitled',
+        state: f['System.State'] || '–',
+        completedWork: f['Microsoft.VSTS.Scheduling.CompletedWork'] || 0,
+        remainingWork: f['Microsoft.VSTS.Scheduling.RemainingWork'] || 0,
+        originalEstimate: f['Microsoft.VSTS.Scheduling.OriginalEstimate'] || 0,
+        description: stripHtml(f['System.Description'] || f['Microsoft.VSTS.Common.AcceptanceCriteria'] || ''),
+        parentDescription: _getParentDesc(f['System.Parent']),
+        discussion: '',
+        breadcrumb: _getBreadcrumb(f['System.Parent']),
+        lastChanged: fmtApiDate(f['System.ChangedDate']),
+        lastChangedRaw: f['System.ChangedDate'] || '',
+        url: taskUrl(org, project, item.id)
+      });
+      taskDayMap[item.id] = {};
+    }
+
+    // Fill missing days in range with 0
+    const cur = new Date(rangeStr);
+    const today = new Date();
+    while (cur <= today) {
+      const localDk = `${cur.getFullYear()}-${String(cur.getMonth()+1).padStart(2,'0')}-${String(cur.getDate()).padStart(2,'0')}`;
+      if (dayMap[localDk] === undefined) dayMap[localDk] = 0;
+      cur.setDate(cur.getDate() + 1);
+    }
+
+    // Store globally
+    globalTasks = tasks;
+    globalDayMap = dayMap;
+    globalTaskDayMap = taskDayMap;
+
+    const totalH = Object.values(dayMap).reduce((a,b)=>a+b,0);
+    setStatus(`Loaded ${relevantItems.length} tasks · ${roundH(totalH)}h total across ${days} days.`, 'success');
+    updateStats(dayMap, tasks);
+    buildCharts(dayMap);
+    // Sync table date range inputs to the fetched range
+    document.getElementById('table-from').value = rangeStr;
+    document.getElementById('table-to').value = dateKey(new Date());
+    buildTable(tasks);
+
+  } catch(e) {
+    setStatus('Error: ' + e.message, 'error');
+    console.error(e);
+  }
+
+  btn.disabled = false;
+  btn.textContent = 'Fetch Data';
+}
+
+// ══════════════════════════════════════════════
+// LLM CONFIG HELPERS
+// ══════════════════════════════════════════════
+function toggleAIConfig() {
+  const on = document.getElementById('use-ai-toggle').checked;
+  document.getElementById('llm-fields').style.display = on ? 'flex' : 'none';
+}
+
+async function testLLMConnection() {
+  const url = document.getElementById('llm-url').value.trim();
+  const model = document.getElementById('llm-model').value.trim();
+  const key = document.getElementById('llm-key').value.trim();
+  const fmt = document.getElementById('llm-format').value;
+  const statusEl = document.getElementById('llm-test-status');
+
+  if (!url) { statusEl.textContent = 'Enter a server URL'; statusEl.className = 'report-status error'; return; }
+
+  statusEl.textContent = 'Testing…';
+  statusEl.className = 'report-status';
+
+  try {
+    let response;
+    if (fmt === 'openai') {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'Authorization': 'Bearer ' + key } : {}) },
+        body: JSON.stringify({
+          model: model || 'default',
+          messages: [{ role: 'user', content: 'Reply with just the word OK' }],
+          max_tokens: 10
+        })
+      });
+    } else {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'x-api-key': key } : {}) },
+        body: JSON.stringify({
+          model: model || 'default',
+          max_tokens: 10,
+          messages: [{ role: 'user', content: 'Reply with just the word OK' }]
+        })
+      });
+    }
+
+    if (response.ok) {
+      const data = await response.json();
+      const reply = fmt === 'openai'
+        ? (data.choices?.[0]?.message?.content || 'OK')
+        : (data.content?.[0]?.text || 'OK');
+      statusEl.textContent = '✓ Connected — model replied: "' + reply.substring(0, 30).trim() + '"';
+      statusEl.className = 'report-status success';
+    } else {
+      const errText = await response.text();
+      statusEl.textContent = '✗ HTTP ' + response.status + ': ' + errText.substring(0, 100);
+      statusEl.className = 'report-status error';
+    }
+  } catch (err) {
+    // Detect CORS vs network errors
+    if (err.message === 'Failed to fetch' || err.name === 'TypeError') {
+      statusEl.innerHTML = '✗ Connection blocked — likely a <strong>CORS</strong> issue. See fix below ↓';
+    } else {
+      statusEl.textContent = '✗ ' + err.message;
+    }
+    statusEl.className = 'report-status error';
+  }
+}
+
+// ══════════════════════════════════════════════
+// REPORT: shared helper — build date-filtered task list
+// Only tasks that had work on the selected date (Done/InProgress)
+// Plus New tasks for the To Do section
+// ══════════════════════════════════════════════
+function buildReportTaskData(reportDate) {
+  const taskSummaries = globalTasks.map(t => {
+    const dailyDelta = globalTaskDayMap[t.id]?.[reportDate] || 0;
+    const ha  = roundH(t.completedWork);
+    const hre = roundH(t.completedWork + t.remainingWork);
+    const hor = roundH(t.originalEstimate || hre);
+    // DoD = discussion comments (what dev wrote they did) → task description → parent PBI description
+    const rawImpl = [t.discussion || '', t.description || '', t.parentDescription || '']
+      .filter(s => s.trim()).join('\n');
+    const dod = rawImpl.trim()
+      ? rawImpl.substring(0, 600) + (rawImpl.length > 600 ? '…' : '')
+      : '';
+    return {
+      id: t.id, title: t.title, state: t.state,
+      breadcrumb: t.breadcrumb || '',
+      ha, hre, hor,
+      remainingWork: roundH(t.remainingWork),
+      dailyDelta: roundH(dailyDelta),
+      overrun: hor > 0 && ha > hor,
+      overrunPct: hor > 0 ? roundH(((ha - hor) / hor) * 100) : 0,
+      dod, url: t.url
+    };
+  });
+
+  const totalHoursOnDate = roundH(globalDayMap[reportDate] || 0);
+
+  // ── SECTION FILTERING ──
+  // Done: tasks that had hours logged on THIS date and are now complete/closed
+  const doneTasks = taskSummaries.filter(t =>
+    t.dailyDelta > 0 && (t.state === 'Closed' || t.remainingWork === 0)
+  );
+  const doneIds = new Set(doneTasks.map(t => t.id));
+
+  // In Progress: ALL currently Active tasks (not just those worked today)
+  // This gives a true standup-style view of ongoing work
+  const inProgressTasks = taskSummaries.filter(t =>
+    !doneIds.has(t.id) && t.state === 'Active'
+  );
+  // Also catch worked-today tasks that slipped through (unusual states)
+  const inProgressIds = new Set(inProgressTasks.map(t => t.id));
+  const workedButUncategorized = taskSummaries.filter(t =>
+    t.dailyDelta > 0 && !doneIds.has(t.id) && !inProgressIds.has(t.id)
+  );
+  inProgressTasks.push(...workedButUncategorized);
+
+  // To Do: tasks not already categorised AND not in any completed state
+  const COMPLETED_STATES = new Set(['Closed', 'Done', 'Resolved', 'Completed', 'Removed']);
+  const allUsedIds = new Set([...doneIds, ...inProgressTasks.map(t => t.id)]);
+  const todoTasks = taskSummaries.filter(t =>
+    !allUsedIds.has(t.id) && !COMPLETED_STATES.has(t.state)
+  );
+
+  // Issues: any task where Ha > Hor by > 20%
+  const issueTasks = [...doneTasks, ...inProgressTasks].filter(t => t.overrun && t.overrunPct > 20);
+
+  return { taskSummaries, totalHoursOnDate, doneTasks, inProgressTasks, todoTasks, issueTasks };
+}
+
+// ══════════════════════════════════════════════
+// DAILY REPORT GENERATOR — main entry
+// ══════════════════════════════════════════════
+async function generateDailyReport() {
+  if (!globalTasks.length) {
+    setReportStatus('No task data. Fetch data first.', 'error');
+    return;
+  }
+
+  const reportDate = document.getElementById('report-date').value;
+  if (!reportDate) {
+    setReportStatus('Please select a date.', 'error');
+    return;
+  }
+
+  const useAI = document.getElementById('use-ai-toggle').checked;
+
+  const btn = document.getElementById('report-btn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner"></span>Generating…';
+
+  if (useAI) {
+    await generateReportWithAI(reportDate);
+  } else {
+    await generateReportOffline(reportDate);
+  }
+
+  btn.disabled = false;
+  btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg> Generate Report`;
+}
+
+// ── AI-powered report via local LLM ──
+async function generateReportWithAI(reportDate) {
+  const url = document.getElementById('llm-url').value.trim();
+  const model = document.getElementById('llm-model').value.trim();
+  const key = document.getElementById('llm-key').value.trim();
+  const fmt = document.getElementById('llm-format').value;
+
+  if (!url) {
+    setReportStatus('Enter your LLM server URL in the config above.', 'error');
+    return;
+  }
+
+  setReportStatus('Building task context…');
+
+  const reportDateObj = new Date(reportDate + 'T00:00:00');
+  const reportDateStr = reportDateObj.toLocaleDateString('en', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  const { totalHoursOnDate, doneTasks, inProgressTasks, todoTasks } = buildReportTaskData(reportDate);
+  const allReportTasks = [...doneTasks, ...inProgressTasks, ...todoTasks];
+
+  if (!doneTasks.length && !inProgressTasks.length && !todoTasks.length) {
+    setReportStatus(`No tasks found. Fetch data first.`, 'error');
+    return;
+  }
+
+  const taskLines = allReportTasks.map(t => {
+    const hier = t.breadcrumb ? `${t.breadcrumb} / ${t.title}` : t.title;
+    const ft = `${hier} [#${t.id}]`;
+    return `- [${t.state}] "${ft}" | Ha:${t.ha}h Hre:${t.hre}h Hor:${t.hor}h | Remaining:${t.remainingWork}h | Hours on this date: ${t.dailyDelta}h | Implementation: ${t.dod || '(not specified in task)'}`;
+  }).join('\n');
+
+  const systemPrompt = `You generate a plain-text Daily Status Report for a software developer. Output ONLY the report. No markdown, no code fences, no preamble.
+
+ABBREVIATIONS:
+Ha = Actual hours logged (Completed Work)
+Hre = Revised estimate (Ha + Remaining Work)
+Hor = Original estimate
+
+HOW TO WRITE "Definition of Done":
+- Read the Implementation field for the task. It may contain discussion comments and/or a task description.
+- Write a concise 2-sentence summary in this order:
+    Sentence 1 — What was done / built / fixed (the deliverable). Start with a past-tense verb: "Implemented…", "Fixed…", "Reviewed…", "Refactored…", etc.
+    Sentence 2 — The approach, method, or key decision made (how it was done or why this approach).
+- If the Implementation field is blank or exactly "(not specified in task)" → write: (not specified in task)
+- Do NOT copy the raw text verbatim. Synthesize it into clean professional English.
+- Do NOT invent details not present in the Implementation field.
+
+REPORT STRUCTURE — write exactly this, filled in from the data:
+
+Daily Report
+Date: [date]
+Total Hours Logged: [X]h
+
+Ha: Actual Hours / Completed Hours
+Hre: Revised estimate hours
+Hor: Original estimate hours
+
+1. Done
+[For each DONE task — those with Hours today > 0 and Closed/remainingWork=0]
+- [Full Title including hierarchy] ([Ha]h/[Hre]h/[Hor]h)
+  - Definition of Done: [2-sentence summary per the HOW TO above]
+  - Details: [Hours today]h logged on this date[If Ha > Hor: " — Cause: [specific reason from Implementation or 'task complexity exceeded initial estimate']. Corrective action: revised estimate adjusted to [Hre]h."]
+[If none: write "No items."]
+
+2. In Progress
+[For each IN PROGRESS task — state=Active]
+- [Full Title including hierarchy] ([Ha]h/[Hre]h/[Hor]h)
+  - Definition of Done: [2-sentence summary of what has been done and what remains, per the HOW TO above]
+  - Remaining work: [remainingWork]h
+  - Risks: [If Ha > Hor: "Exceeded estimate by X% (Ha/Hor)". If Ha >= 80% of Hor: "Approaching estimate (Ha/Hor used)". Else: "None identified."]
+  - Details: [If Hours today > 0: "[Hours today]h logged on this date". Else: "No hours logged today"][If Ha > Hor: " — Cause: [reason]. Corrective action: revised estimate updated to [Hre]h."]
+[If none: write "No items."]
+
+3. To Do (up to around 1 week span)
+[For each TO DO task — state=New or not yet started]
+- [Full Title including hierarchy] ([Ha]h/[Hre]h/[Hor]h)
+  - Definition of Done: [2-sentence summary of what needs to be done, per the HOW TO above]
+  - Planned work: [Hre]h estimated
+  - Risks: None identified
+  - Details: Awaiting start
+[If none: write "No items."]
+
+4. Plan
+No additional planned items.
+
+5. Issues
+(leave this section blank)
+
+6. Remarks
+[2-3 sentences: total hours, key accomplishments, any blockers or overruns]
+
+STRICT RULES:
+1. Use ONLY tasks from the data provided. Never invent tasks, hours, or implementation details.
+2. Preserve exact numeric values (Ha, Hre, Hor, Hours today) — do not round or alter them.
+3. Task title = exact string from the data including [#id] and hierarchy (e.g. "Epic / Feature / PBI / Task Title [#1234]").
+4. Definition of Done = always 2 sentences synthesized from Implementation field. Never copy raw text verbatim.
+5. If Ha > Hor: MUST include Cause and Corrective action in Details.
+6. Plain text only. No markdown symbols beyond "-" for bullet points.`;
+
+  const _makeFt = (t) => { const h = t.breadcrumb ? `${t.breadcrumb} / ${t.title}` : t.title; return `${h} [#${t.id}]`; };
+  const doneLines   = doneTasks.map(t => `  - [DONE] "${_makeFt(t)}" | Ha:${t.ha}h Hre:${t.hre}h Hor:${t.hor}h | Remaining:${t.remainingWork}h | Hours today:${t.dailyDelta}h | Implementation: ${t.dod || '(not specified in task)'}`).join('\n');
+  const ipLines     = inProgressTasks.map(t => `  - [IN PROGRESS] "${_makeFt(t)}" | Ha:${t.ha}h Hre:${t.hre}h Hor:${t.hor}h | Remaining:${t.remainingWork}h | Hours today:${t.dailyDelta}h | Implementation: ${t.dod || '(not specified in task)'}`).join('\n');
+  const todoLines   = todoTasks.map(t => `  - [TO DO] "${_makeFt(t)}" | Ha:${t.ha}h Hre:${t.hre}h Hor:${t.hor}h | Remaining:${t.remainingWork}h | Implementation: ${t.dod || '(not specified in task)'}`).join('\n');
+
+  const userPrompt = `Daily Report for: ${reportDateStr}
+Total hours logged on this date: ${totalHoursOnDate}h
+
+=== DONE TASKS (completed today) ===
+${doneLines || '  (none)'}
+
+=== IN PROGRESS TASKS (all currently active) ===
+${ipLines || '  (none)'}
+
+=== TO DO TASKS (upcoming / not started) ===
+${todoLines || '  (none)'}
+
+Generate the full report now using the structure in your instructions.`;
+
+  setReportStatus(`Calling ${model || 'LLM'} at ${url}…`);
+
+  try {
+    let response, reportText;
+
+    if (fmt === 'openai') {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { 'Authorization': 'Bearer ' + key } : {})
+        },
+        body: JSON.stringify({
+          model: model || 'default',
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userPrompt }
+          ],
+          max_tokens: 3000,
+          temperature: 0.3
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`LLM error (${response.status}): ${errText.substring(0, 200)}`);
+      }
+      const data = await response.json();
+      reportText = data.choices?.[0]?.message?.content || '';
+
+    } else {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(key ? { 'x-api-key': key } : {})
+        },
+        body: JSON.stringify({
+          model: model || 'default',
+          max_tokens: 3000,
+          system: systemPrompt,
+          messages: [{ role: 'user', content: userPrompt }]
+        })
+      });
+
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`LLM error (${response.status}): ${errText.substring(0, 200)}`);
+      }
+      const data = await response.json();
+      reportText = data.content?.filter(b => b.type === 'text').map(b => b.text).join('\n') || '';
+    }
+
+    if (!reportText.trim()) throw new Error('Empty response from model.');
+    reportText = reportText.replace(/^```[\w]*\n?/gm, '').replace(/\n?```$/gm, '').trim();
+
+    document.getElementById('report-output').textContent = reportText;
+    document.getElementById('copy-btn').style.display = 'inline-block';
+    setReportStatus(`AI report generated for ${reportDateStr} via ${model}`, 'success');
+
+  } catch (err) {
+    setReportStatus('AI Error: ' + err.message, 'error');
+    console.error(err);
+  }
+}
+
+// ── Batch LLM DoD summarizer ──
+// Called before building the offline report when AI toggle is ON.
+// Sends all tasks' raw Implementation text in one request and gets back
+// a per-task summary map { taskId -> summaryString }.
+async function _summarizeDoDsWithLLM(allTasks) {
+  const url   = document.getElementById('llm-url').value.trim();
+  const model = document.getElementById('llm-model').value.trim();
+  const key   = document.getElementById('llm-key').value.trim();
+  const fmt   = document.getElementById('llm-format').value;
+  if (!url) return null;
+
+  // Only include tasks that actually have raw DoD content
+  const tasks = allTasks.filter(t => t.dod && t.dod.trim() && t.dod !== '(not specified in task)');
+  if (!tasks.length) return null;
+
+  const taskList = tasks.map((t, i) =>
+    `${i + 1}. [#${t.id}] "${t.title}"\n   Raw text: ${t.dod}`
+  ).join('\n\n');
+
+  const sysPrompt = `You are a concise technical writer. For each task below, write exactly 2 sentences summarizing what was implemented:
+- Sentence 1: What was done/built/fixed (start with a past-tense verb: Implemented, Fixed, Reviewed, Refactored, etc.)
+- Sentence 2: The approach, method, or key technical decision.
+
+Output a valid JSON array of strings — one string per task, in the same order as input. No other text, no markdown, just the JSON array.
+Example output for 2 tasks: ["Implemented OAuth2 login with JWT tokens. Used PKCE flow for security.", "Fixed pagination bug in dashboard. Root cause was a 0-vs-1 index mismatch in the component."]`;
+
+  const userMsg = `Summarize the Definition of Done for these ${tasks.length} task(s):\n\n${taskList}`;
+
+  try {
+    let response;
+    if (fmt === 'openai') {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'Authorization': 'Bearer ' + key } : {}) },
+        body: JSON.stringify({ model: model || 'default', messages: [{ role: 'system', content: sysPrompt }, { role: 'user', content: userMsg }], max_tokens: 1500, temperature: 0.2 })
+      });
+    } else {
+      response = await fetch(url.replace(/\/+$/, '') + '/v1/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(key ? { 'x-api-key': key } : {}) },
+        body: JSON.stringify({ model: model || 'default', max_tokens: 1500, system: sysPrompt, messages: [{ role: 'user', content: userMsg }] })
+      });
+    }
+    if (!response.ok) return null;
+    const data = await response.json();
+    const raw = fmt === 'openai'
+      ? (data.choices?.[0]?.message?.content || '')
+      : (data.content?.filter(b => b.type === 'text').map(b => b.text).join('') || '');
+    // Strip markdown fences if any
+    const cleaned = raw.replace(/^```[\w]*\n?/gm, '').replace(/\n?```$/gm, '').trim();
+    const summaries = JSON.parse(cleaned);
+    if (!Array.isArray(summaries)) return null;
+    // Map task id → summary string
+    const map = {};
+    tasks.forEach((t, i) => { if (summaries[i]) map[t.id] = summaries[i]; });
+    return map;
+  } catch(e) {
+    console.warn('DoD LLM summarization failed, falling back to offline:', e.message);
+    return null;
+  }
+}
+
+// ── Offline report (structured format, optional LLM DoD summarization) ──
+async function generateReportOffline(reportDate) {
+  setReportStatus('Generating offline report…');
+
+  const reportDateObj = new Date(reportDate + 'T00:00:00');
+  const reportDateStr = reportDateObj.toLocaleDateString('en', { weekday:'long', year:'numeric', month:'long', day:'numeric' });
+  const { totalHoursOnDate, doneTasks, inProgressTasks, todoTasks, issueTasks } = buildReportTaskData(reportDate);
+
+  if (!doneTasks.length && !inProgressTasks.length && !todoTasks.length) {
+    document.getElementById('report-output').textContent = `Daily Report\nDate: ${reportDateStr}\n\nNo tasks found.\nFetch data first and ensure you have tasks assigned in Azure DevOps.`;
+    document.getElementById('copy-btn').style.display = 'inline-block';
+    setReportStatus(`No tasks found`, 'error');
+    return;
+  }
+
+  const hrs = (h) => h + 'h';
+  const triple = (t) => `(${hrs(t.ha)}/${hrs(t.hre)}/${hrs(t.hor)})`;
+  const ind = (n, text) => ' '.repeat(n) + text;
+
+  // Build full title: hierarchy / title [#id]
+  const ft = (t) => {
+    const base = t.breadcrumb ? `${t.breadcrumb} / ${t.title}` : t.title;
+    return `${base} [#${t.id}]`;
+  };
+
+  // Fallback: extract first 5 sentences, cap at 500 chars
+  const summarizeDoDOffline = (raw) => {
+    if (!raw || !raw.trim()) return '(not specified in task)';
+    const cleaned = raw.replace(/\s+/g, ' ').trim();
+    const sentences = cleaned.match(/[^.!?\n]+[.!?\n]+/g) || [cleaned];
+    const summary = sentences.slice(0, 5).join(' ').replace(/\s+/g, ' ').trim();
+    return summary.length > 500 ? summary.substring(0, 497) + '…' : summary;
+  };
+
+  // Try LLM summarization if AI toggle is ON
+  const useAI = document.getElementById('use-ai-toggle').checked;
+  let llmSummaryMap = null;
+  if (useAI) {
+    setReportStatus('Summarizing task descriptions with AI…');
+    const allTasks = [...doneTasks, ...inProgressTasks, ...todoTasks];
+    llmSummaryMap = await _summarizeDoDsWithLLM(allTasks);
+    if (llmSummaryMap) setReportStatus('AI summaries ready — building report…');
+  }
+
+  // dodText: use LLM summary when available, fall back to sentence extraction
+  const dodText = (t) => {
+    if (llmSummaryMap && llmSummaryMap[t.id]) return llmSummaryMap[t.id];
+    return summarizeDoDOffline(t.dod);
+  };
+
+  let L = [];
+  L.push('Daily Report');
+  L.push(`Date: ${reportDateStr}`);
+  L.push(`Total Hours Logged on This Date: ${hrs(totalHoursOnDate)}`);
+  L.push('');
+  L.push('Ha: Actual Hours / Completed Hours');
+  L.push('Hre: Revised estimate hours');
+  L.push('Hor: Original estimate hours');
+  L.push('');
+
+  L.push('1. Done');
+  if (!doneTasks.length) { L.push(ind(3, 'No items.')); }
+  else doneTasks.forEach(t => {
+    L.push(`- ${ft(t)} ${triple(t)}`);
+    L.push(ind(4, `- Definition of Done: ${dodText(t)}`));
+    L.push(ind(4, `- Details: ${hrs(t.dailyDelta)} logged on this date`));
+    if (t.overrun) {
+      L.push(ind(6, `Cause: Ha (${hrs(t.ha)}) exceeded Hor (${hrs(t.hor)}) by ${t.overrunPct}% — task complexity higher than initially estimated`));
+      L.push(ind(6, `Corrective action: Revised estimate adjusted to ${hrs(t.hre)}`));
+    }
+  });
+  L.push('');
+
+  L.push('2. In Progress');
+  if (!inProgressTasks.length) { L.push(ind(3, 'No items.')); }
+  else inProgressTasks.forEach(t => {
+    L.push(`- ${ft(t)} ${triple(t)}`);
+    L.push(ind(4, `- Definition of Done: ${dodText(t)}`));
+    L.push(ind(4, `- Remaining work: ${hrs(t.remainingWork)}`));
+    const riskMsg = t.overrun
+      ? `Ha exceeded Hor by ${t.overrunPct}% (${hrs(t.ha)} vs ${hrs(t.hor)})`
+      : (t.hor > 0 && t.ha >= t.hor * 0.8)
+        ? `Approaching estimate (${hrs(t.ha)} of ${hrs(t.hor)} used)`
+        : 'None identified';
+    L.push(ind(4, `- Risks: ${riskMsg}`));
+    L.push(ind(4, `- Details: ${hrs(t.dailyDelta)} logged on this date`));
+    if (t.overrun) {
+      L.push(ind(6, `Cause: Ha (${hrs(t.ha)}) exceeded Hor (${hrs(t.hor)}) by ${t.overrunPct}% — additional complexity discovered`));
+      L.push(ind(6, `Corrective action: Revised estimate updated to ${hrs(t.hre)}, ${hrs(t.remainingWork)} remaining`));
+    }
+  });
+  L.push('');
+
+  L.push('3. To Do (up to around 1 week span)');
+  if (!todoTasks.length) { L.push(ind(3, 'No items.')); }
+  else todoTasks.forEach(t => {
+    L.push(`- ${ft(t)} ${triple(t)}`);
+    L.push(ind(4, `- Definition of Done: ${dodText(t)}`));
+    L.push(ind(4, `- Planned work: ${hrs(t.hre)} estimated`));
+    L.push(ind(4, '- Risks: None identified'));
+    L.push(ind(4, '- Details: Awaiting start'));
+  });
+  L.push('');
+
+  L.push('4. Plan');
+  L.push(ind(3, 'No additional planned items.'));
+  L.push('');
+
+  L.push('5. Issues');
+  L.push('');
+
+  L.push('6. Remarks');
+  const workedCount = doneTasks.length + inProgressTasks.length;
+  L.push(ind(3, totalHoursOnDate > 0
+    ? `- ${hrs(totalHoursOnDate)} total logged across ${workedCount} task(s) on this date`
+    : '- No hours logged on this date'));
+  L.push(ind(3, `- ${doneTasks.length} done, ${inProgressTasks.length} in progress, ${todoTasks.length} to do`));
+  if (issueTasks.length) L.push(ind(3, `- ${issueTasks.length} task(s) flagged with overruns`));
+
+  document.getElementById('report-output').textContent = L.join('\n');
+  document.getElementById('copy-btn').style.display = 'inline-block';
+  setReportStatus(`Report for ${reportDateStr} — ${workedCount} task(s) worked`, 'success');
+}
+
+function copyReport() {
+  const text = document.getElementById('report-output').textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('copy-btn');
+    btn.textContent = '✓ Copied!';
+    btn.classList.add('copied');
+    setTimeout(() => { btn.textContent = 'Copy to Clipboard'; btn.classList.remove('copied'); }, 2000);
+  });
+}
+
+// ══════════════════════════════════════════════
+// DEMO DATA
+// ══════════════════════════════════════════════
+function loadDemo() {
+  setStatus('Loading demo data…');
+  const days = 30;
+  const dayMap = {};
+  const taskDayMap = {};
+  const today = new Date();
+  const pattern = [0, 0, 2.5, 4, 5.5, 3, 0, 0, 0, 1, 6, 4.5, 3, 2, 0, 0, 4, 7, 5, 2.5, 3.5, 0, 0, 0, 6, 4, 3, 5, 2, 1];
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const dk = dateKey(d);
+    const base = pattern[days - 1 - i] || 0;
+    dayMap[dk] = base + (Math.random() - 0.5) * 0.4;
+    if (dayMap[dk] < 0) dayMap[dk] = 0;
+  }
+
+  globalOrg = 'demo-org';
+  globalProject = 'demo-project';
+
+  const now2 = new Date();
+  const daysAgo = n => { const d = new Date(now2); d.setDate(now2.getDate()-n); return d.toISOString(); };
+  const demoTasks = [
+    { id:101, title:'Implement user authentication flow', state:'Closed', completedWork:12.5, remainingWork:0, originalEstimate:10, breadcrumb:'Platform / Core Services / User Authentication', description:'Implement OAuth2 login with JWT token refresh, session management, and logout functionality', discussion:'Completed OAuth2 integration with PKCE flow. Added JWT refresh token rotation and secure session storage. Logout endpoint clears cookies and invalidates refresh tokens.', lastChanged: fmtApiDate(daysAgo(2)), url: '#' },
+    { id:102, title:'Fix dashboard pagination bug', state:'Closed', completedWork:3, remainingWork:0, originalEstimate:2, breadcrumb:'Platform / Core Services / Dashboard', description:'Fix off-by-one error in pagination component that skips page 2 on first load', discussion:'Identified root cause: page index was 1-based in API but 0-based in component. Fixed by normalising to 0-based throughout. Added regression test.', lastChanged: fmtApiDate(daysAgo(3)), url: '#' },
+    { id:103, title:'API rate limiting middleware', state:'Active', completedWork:8, remainingWork:4, originalEstimate:10, breadcrumb:'Platform / API Gateway / Rate Limiting', description:'Add rate limiting middleware with sliding window algorithm, configurable per-endpoint limits, and 429 response handling', discussion:'Implemented sliding window counter using Redis. Per-endpoint config wired up. 429 response with Retry-After header done. Still need: burst allowance logic and integration tests.', lastChanged: fmtApiDate(daysAgo(0)), url: '#' },
+    { id:104, title:'Write unit tests for order service', state:'Active', completedWork:5.5, remainingWork:2.5, originalEstimate:6, breadcrumb:'Commerce / Order Management / Order Service', description:'', discussion:'', lastChanged: fmtApiDate(daysAgo(1)), url: '#' },
+    { id:105, title:'Database migration v2.3', state:'Closed', completedWork:6, remainingWork:0, originalEstimate:4, breadcrumb:'Platform / Data / Schema Migrations', description:'Migrate user_preferences table to new schema with JSON column support and backfill existing data', discussion:'Migration script executed successfully on staging. JSON column added with default {}. Backfill of 120k rows completed in batches of 1000 to avoid lock contention.', lastChanged: fmtApiDate(daysAgo(6)), url: '#' },
+    { id:106, title:'Update CI/CD pipeline config', state:'Active', completedWork:2, remainingWork:1, originalEstimate:3, breadcrumb:'DevOps / CI-CD / GitHub Actions', description:'Update GitHub Actions workflow to use Node 20, add caching step, and parallelize test jobs', discussion:'Upgraded Node from 18 to 20. Added pnpm cache step — build time dropped 40 seconds. Parallel test matrix still in progress.', lastChanged: fmtApiDate(daysAgo(0)), url: '#' },
+    { id:107, title:'Design review for mobile nav', state:'New', completedWork:1, remainingWork:3, originalEstimate:4, breadcrumb:'Mobile / Navigation / UX Review', description:'Review and finalize mobile navigation redesign with UX team', discussion:'', lastChanged: fmtApiDate(daysAgo(4)), url: '#' },
+  ];
+
+  // Build demo taskDayMap (spread hours across recent days)
+  demoTasks.forEach(t => {
+    taskDayMap[t.id] = {};
+    // Put some hours on the most recent couple of days
+    const d0 = dateKey(today);
+    const d1 = dateKey(new Date(today.getTime() - 86400000));
+    if (t.state === 'Active' || t.state === 'Closed') {
+      taskDayMap[t.id][d0] = roundH(t.completedWork * 0.3);
+      taskDayMap[t.id][d1] = roundH(t.completedWork * 0.2);
+    }
+  });
+
+  globalTasks = demoTasks;
+  globalDayMap = dayMap;
+  globalTaskDayMap = taskDayMap;
+
+  updateStats(dayMap, demoTasks);
+  buildCharts(dayMap);
+  buildTable(demoTasks);
+  setStatus('Demo data loaded — connect to Azure DevOps to see your real data.', 'success');
+}
+
+window.addEventListener('load', loadDemo);
+</script>
+</body>
+</html>
